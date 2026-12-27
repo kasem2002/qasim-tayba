@@ -3,22 +3,50 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
 let progress=0,current=0,raf=0;
 const music=$('#invitation-music'),soundButton=$('#sound');
-let soundIntent=false;
+let soundIntent=false,autoArmed=true,scrollAttempted=false,gestureStart=null,playRequest=0;
 function syncSound(){
  const playing=!music.paused&&!music.ended;
  soundButton.setAttribute('aria-pressed',String(playing));
  soundButton.setAttribute('aria-label',playing?'إيقاف الموسيقى مؤقتاً':'تشغيل الموسيقى');
  soundButton.title=playing?'إيقاف الموسيقى مؤقتاً':'تشغيل الموسيقى';
 }
-music.addEventListener('playing',syncSound);
+music.addEventListener('playing',()=>{autoArmed=false;syncSound()});
 music.addEventListener('pause',syncSound);
 music.addEventListener('ended',()=>{soundIntent=false;syncSound()});
 music.addEventListener('error',()=>{soundIntent=false;syncSound()});
 function playMusic(){
  if(music.ended)music.currentTime=0;
+ const request=++playRequest;
  soundIntent=true;
- music.play().catch(()=>{soundIntent=false;syncSound()});
+ music.play().catch(()=>{if(request===playRequest){soundIntent=false;syncSound()}});
 }
+// A real scroll starts the track once. Mobile browsers may require a trusted
+// touchend or tap before allowing audible playback; keep that fallback armed.
+function startOnScroll(gesture=false){
+ if(!autoArmed)return;
+ if(!gesture&&scrollAttempted)return;
+ scrollAttempted=true;
+ playMusic();
+}
+window.addEventListener('scroll',()=>{if(window.scrollY>2)startOnScroll()},{passive:true});
+window.addEventListener('wheel',e=>{if(Math.abs(e.deltaY)>2)startOnScroll()},{passive:true});
+window.addEventListener('touchstart',e=>{
+ if(e.touches.length===1)gestureStart={y:e.touches[0].clientY,scroll:window.scrollY};
+},{passive:true});
+window.addEventListener('touchend',e=>{
+ if(gestureStart&&e.changedTouches.length){
+   const moved=Math.abs(e.changedTouches[0].clientY-gestureStart.y)>6||Math.abs(window.scrollY-gestureStart.scroll)>2;
+   if(moved)startOnScroll(true);
+ }
+ gestureStart=null;
+},{passive:true});
+window.addEventListener('touchcancel',()=>{gestureStart=null},{passive:true});
+window.addEventListener('click',e=>{
+ if(scrollAttempted&&!soundButton.contains(e.target))startOnScroll(true);
+},{passive:true});
+window.addEventListener('keydown',e=>{
+ if(!soundButton.contains(e.target)&&['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))startOnScroll(true);
+});
 // Every canvas frame is an actual frame of the approved 24fps source video.
 // Keep the last successfully decoded frame visible, even during a network request.
 const context=film.getContext('2d',{alpha:false});
@@ -76,10 +104,11 @@ function skipToInvitation(){
   skipRAF=requestAnimationFrame(move);
 }
 window.addEventListener('wheel',stopSkip,{passive:true});window.addEventListener('touchstart',stopSkip,{passive:true});window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))stopSkip()});
-$('#skip').addEventListener('click',skipToInvitation);
+$('#skip').addEventListener('click',()=>{startOnScroll(true);skipToInvitation()});
 $('#replay').addEventListener('click',()=>{window.scrollTo({top:0,behavior:reduced?'instant':'smooth'});if(soundIntent){music.currentTime=0;playMusic()}});
 soundButton.addEventListener('click',()=>{
- if(soundIntent){soundIntent=false;music.pause();syncSound()}else playMusic();
+ autoArmed=false;
+ if(soundIntent){++playRequest;soundIntent=false;music.pause();syncSound()}else playMusic();
 });
 const guests={
  qasim:{role:'معازيم قاسم',message:'نتشرّف باستقبالكم في منزل العريس، ثم ننطلق معاً إلى منزل العروس.',time:'٢:٣٠ مساءً',when:'2027-01-01T14:30:00+03:00',utc:'20270101T113000Z',place:'منزل العريس',label:'موقع منزل العريس عبر Waze',url:'https://waze.com/ul/hsvztcwnk9'},
