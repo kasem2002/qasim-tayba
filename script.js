@@ -1,0 +1,105 @@
+const $=s=>document.querySelector(s),root=document.documentElement,story=$('#story'),scene=$('.scene'),film=$('#film'),invitation=$('#invitation'),status=$('#film-status');
+const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
+let progress=0,current=0,raf=0,soundOn=false,audioCtx,lastCue=-1;
+const cues=[1.75,2.85,3.75,4.65,5.5];
+function playStep(){if(!soundOn||!audioCtx||audioCtx.state!=='running')return;let t=audioCtx.currentTime,b=audioCtx.createBuffer(1,Math.floor(audioCtx.sampleRate*.11),audioCtx.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(d.length*.12));let n=audioCtx.createBufferSource(),lp=audioCtx.createBiquadFilter(),g=audioCtx.createGain();n.buffer=b;lp.type='lowpass';lp.frequency.value=750;g.gain.value=.07;n.connect(lp).connect(g).connect(audioCtx.destination);n.start(t)}
+// Every canvas frame is an actual frame of the approved 24fps source video.
+// Keep the last successfully decoded frame visible, even during a network request.
+const context=film.getContext('2d',{alpha:false});
+const FRAMES=265,FPS=24,PER_SHEET=8,SHEETS=Math.ceil(FRAMES/PER_SHEET);
+const cache=new Map(),loading=new Map(),errors=new Map();
+let targetFrame=0,drawnFrame=-1,direction=1;
+const sheetOf=frame=>Math.floor(frame/PER_SHEET);
+const sheetUrl=i=>'assets/film-frames/atlas-'+String(i+1).padStart(3,'0')+'.webp';
+function trim(){if(cache.size<=5)return;const target=sheetOf(targetFrame);const keys=[...cache.keys()].sort((a,b)=>Math.abs(b-target)-Math.abs(a-target));while(cache.size>5)cache.delete(keys.shift())}
+function renderFrame(){
+  if(!context)return;
+  const i=sheetOf(targetFrame),img=cache.get(i);
+  if(!img||drawnFrame===targetFrame)return;
+  const tile=targetFrame%PER_SHEET;
+  try{context.drawImage(img,(tile%4)*480,Math.floor(tile/4)*848,480,848,0,0,480,848);drawnFrame=targetFrame;film.classList.add('ready');film.dataset.frame=String(drawnFrame);status.hidden=true}catch{}
+}
+function requestSheet(i){
+  if(i<0||i>=SHEETS||cache.has(i)||loading.has(i)||loading.size>=4)return;
+  if(errors.has(i)&&Date.now()-errors.get(i)<2500)return;
+  const img=new Image();
+  img.onload=()=>{loading.delete(i);cache.set(i,img);renderFrame();trim();prefetch()};
+  img.onerror=()=>{loading.delete(i);errors.set(i,Date.now());if(i===sheetOf(targetFrame)){status.hidden=false;status.textContent='جارٍ تحميل المشهد…';setTimeout(()=>{if(!cache.has(i)&&i===sheetOf(targetFrame))requestSheet(i)},2600)}};
+  loading.set(i,img);img.src=sheetUrl(i);
+}
+function prefetch(){
+  const i=sheetOf(targetFrame);
+  [i,i+direction,i+2*direction,i-direction].forEach(requestSheet);
+}
+function render(p){
+  root.style.setProperty('--p',p.toFixed(5));root.style.setProperty('--guide',Math.max(0,1-p*7));root.style.setProperty('--intro',Math.max(0,1-p*11).toFixed(4));
+  const next=Math.min(FRAMES-1,Math.round(p*(FRAMES-1)));
+  if(next!==targetFrame){direction=next>targetFrame?1:-1;targetFrame=next}
+  renderFrame();prefetch();
+  let cue=cues.filter(t=>t<=targetFrame/FPS).length-1;if(cue!==lastCue){if(cue===lastCue+1&&cue>=0)playStep();lastCue=cue}
+}
+function animate(){
+  raf=0;const delta=progress-current;
+  if(reduced||Math.abs(delta)<.0005)current=progress;else current+=delta*.28;
+  render(current);
+  if(Math.abs(progress-current)>.0005)raf=requestAnimationFrame(animate);
+  else if(current!==progress){current=progress;render(current)}
+}
+function wake(){if(!raf)raf=requestAnimationFrame(animate)}
+function update(){const start=story.offsetTop,overlap=Math.max(0,story.offsetTop+story.offsetHeight-invitation.offsetTop),distance=Math.max(1,story.offsetHeight-scene.offsetHeight-overlap);progress=clamp((window.scrollY-start)/distance);wake()}
+window.addEventListener('scroll',update,{passive:true});window.addEventListener('resize',update,{passive:true});window.addEventListener('pageshow',update);prefetch();update();
+// A deliberately paced transition, with manual scroll always able to interrupt it.
+let skipRAF=0;
+function stopSkip(){if(skipRAF){cancelAnimationFrame(skipRAF);skipRAF=0}}
+function skipToInvitation(){
+  stopSkip();
+  const from=window.scrollY,to=invitation.getBoundingClientRect().top+from;
+  if(reduced||Math.abs(to-from)<5){window.scrollTo(0,to);return}
+  const duration=850+1550*Math.min(1,Math.abs(to-from)/Math.max(1,invitation.offsetTop));
+  const begin=performance.now();
+  function move(now){const p=Math.min(1,(now-begin)/duration),ease=p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;window.scrollTo(0,from+(to-from)*ease);if(p<1)skipRAF=requestAnimationFrame(move);else{skipRAF=0;window.scrollTo(0,to)}}
+  skipRAF=requestAnimationFrame(move);
+}
+window.addEventListener('wheel',stopSkip,{passive:true});window.addEventListener('touchstart',stopSkip,{passive:true});window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))stopSkip()});
+$('#skip').addEventListener('click',skipToInvitation);$('#replay').addEventListener('click',()=>window.scrollTo({top:0,behavior:reduced?'instant':'smooth'}));
+$('#sound').addEventListener('click',()=>{soundOn=!soundOn;$('#sound').setAttribute('aria-pressed',String(soundOn));$('#sound').setAttribute('aria-label',soundOn?'كتم المؤثرات الصوتية':'تشغيل المؤثرات الصوتية');try{audioCtx??=new(window.AudioContext||window.webkitAudioContext)();soundOn?audioCtx.resume():audioCtx.suspend()}catch{soundOn=false}});
+const guests={
+ qasim:{role:'معازيم قاسم',message:'نتشرّف باستقبالكم في منزل العريس، ثم ننطلق معاً إلى منزل العروس.',time:'٢:٣٠ مساءً',when:'2027-01-01T14:30:00+03:00',utc:'20270101T113000Z',place:'منزل العريس',label:'موقع منزل العريس عبر Waze',url:'https://waze.com/ul/hsvztcwnk9'},
+ tayba:{role:'معازيم طيبة',message:'نتشرّف باستقبالكم مباشرةً في منزل العروس لمشاركتنا فرحة عقد القران.',time:'٣:٠٠ مساءً',when:'2027-01-01T15:00:00+03:00',utc:'20270101T120000Z',place:'منزل العروس',label:'موقع منزل العروس عبر Waze',url:'https://waze.com/ul/hsvztcepvz'}
+};
+const ar=n=>String(n).padStart(2,'0').replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
+let guestKey=null,target=null,selectionTimer=0;
+const chooser=$('#guest-chooser'),details=$('#guest-details'),changeGuest=$('#change-guest');
+const guestFromUrl=()=>{const key=new URL(location.href).searchParams.get('guest');return Object.hasOwn(guests,key)?key:null};
+const wasGeneric=!guestFromUrl();
+function tick(){if(target===null)return;let t=Math.max(0,Math.floor((target-Date.now())/1000));$('#days').textContent=ar(Math.floor(t/86400));$('#hours').textContent=ar(Math.floor(t/3600)%24);$('#minutes').textContent=ar(Math.floor(t/60)%60);$('#seconds').textContent=ar(t%60);$('#count-note').textContent=t?'':'حلّ يوم فرحتنا'}
+function setGuest(key,updateUrl=false,animateDetails=false){
+ const g=guests[key];if(!Object.hasOwn(guests,key)||!g)return;
+ guestKey=key;target=new Date(g.when).getTime();
+ $('#guest-role').textContent=g.role;$('#guest-message').textContent=g.message;$('#guest-time').textContent=g.time;
+ $('#location-link').href=g.url;$('#location-label').textContent=g.label;
+ changeGuest.hidden=!wasGeneric;
+ chooser.hidden=true;details.hidden=false;
+ if(animateDetails&&!reduced){details.classList.remove('guest-reveal');void details.offsetWidth;details.classList.add('guest-reveal')}
+ if(updateUrl){const url=new URL(location.href);url.searchParams.set('guest',key);history.replaceState(null,'',url)}
+ tick();
+}
+function showChoice(updateUrl=false){
+ clearTimeout(selectionTimer);guestKey=null;target=null;details.hidden=true;chooser.hidden=false;
+ chooser.querySelectorAll('button').forEach(b=>{b.disabled=false;b.classList.remove('bloom-selected','bloom-muted')});
+ if(updateUrl){const url=new URL(location.href);url.searchParams.delete('guest');history.replaceState(null,'',url)}
+}
+chooser.querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{
+ clearTimeout(selectionTimer);chooser.querySelectorAll('button').forEach(b=>{b.disabled=true;b.classList.add(b===button?'bloom-selected':'bloom-muted')});
+ selectionTimer=setTimeout(()=>setGuest(button.dataset.guest,true,true),reduced?0:480);
+}));
+changeGuest.addEventListener('click',()=>{showChoice(true);chooser.querySelector('button').focus({preventScroll:true})});
+window.addEventListener('popstate',()=>{const key=guestFromUrl();key?setGuest(key):showChoice()});
+const initialGuest=guestFromUrl();initialGuest?setGuest(initialGuest):showChoice();setInterval(tick,1000);
+$('#calendar').addEventListener('click',()=>{
+ if(!guestKey)return;const g=guests[guestKey];
+ const l=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Qasim Tayba//Invitation//AR','BEGIN:VEVENT','UID:qasim-tayba-'+guestKey+'-20270101@invitation','DTSTAMP:20261227T000000Z','DTSTART:'+g.utc,'SUMMARY:عقد قران قاسم وطيبة - '+g.role,'LOCATION:الأعظمية - '+g.place,'DESCRIPTION:'+g.url,'END:VEVENT','END:VCALENDAR'];
+ const u=URL.createObjectURL(new Blob([l.join('\r\n')],{type:'text/calendar;charset=utf-8'})),a=document.createElement('a');a.href=u;a.download='qasim-tayba-'+guestKey+'.ics';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)
+});
+$('#share').addEventListener('click',async()=>{try{if(navigator.share)await navigator.share({title:'دعوة عقد قران قاسم وطيبة',text:'نتشرف بحضوركم عقد قراننا',url:location.href});else{await navigator.clipboard.writeText(location.href);$('#share-feedback').textContent='تم نسخ رابط الدعوة'}}catch(e){if(e.name!=='AbortError')$('#share-feedback').textContent='يمكنكم مشاركة رابط الصفحة'}});
