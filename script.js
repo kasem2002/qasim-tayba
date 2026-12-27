@@ -1,9 +1,11 @@
 const $=s=>document.querySelector(s),root=document.documentElement,story=$('#story'),scene=$('.scene'),film=$('#film'),invitation=$('#invitation'),status=$('#film-status');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const scrollKeys=['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '];
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
 let progress=0,current=0,raf=0;
 const music=$('#invitation-music'),soundButton=$('#sound');
 let soundIntent=false,autoArmed=true,scrollAttempted=false,gestureStart=null,playRequest=0;
+// Sound playback and mobile autoplay fallback.
 function syncSound(){
  const playing=!music.paused&&!music.ended&&music.readyState>=2;
  if(playing){soundButton.classList.remove('needs-tap');soundButton.querySelector('.sound-hint').textContent='تشغيل الصوت';}
@@ -49,12 +51,12 @@ window.addEventListener('click',e=>{
  if(!soundButton.contains(e.target)&&(scrollAttempted||story.contains(e.target)))startOnScroll(true);
 },{passive:true});
 window.addEventListener('keydown',e=>{
- if(!soundButton.contains(e.target)&&['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))startOnScroll(true);
+ if(!soundButton.contains(e.target)&&scrollKeys.includes(e.key))startOnScroll(true);
 });
 // Every canvas frame is an actual frame of the approved 24fps source video.
 // Keep the last successfully decoded frame visible, even during a network request.
 const context=film.getContext('2d',{alpha:false});
-const FRAMES=265,FPS=24,PER_SHEET=8,SHEETS=Math.ceil(FRAMES/PER_SHEET);
+const FRAMES=265,PER_SHEET=8,SHEETS=Math.ceil(FRAMES/PER_SHEET);
 const cache=new Map(),loading=new Map(),errors=new Map();
 let targetFrame=0,drawnFrame=-1,direction=1;
 const sheetOf=frame=>Math.floor(frame/PER_SHEET);
@@ -107,13 +109,14 @@ function skipToInvitation(){
   function move(now){const p=Math.min(1,(now-begin)/duration),ease=p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;window.scrollTo(0,from+(to-from)*ease);if(p<1)skipRAF=requestAnimationFrame(move);else{skipRAF=0;window.scrollTo(0,to)}}
   skipRAF=requestAnimationFrame(move);
 }
-window.addEventListener('wheel',stopSkip,{passive:true});window.addEventListener('touchstart',stopSkip,{passive:true});window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))stopSkip()});
+window.addEventListener('wheel',stopSkip,{passive:true});window.addEventListener('touchstart',stopSkip,{passive:true});window.addEventListener('keydown',e=>{if(scrollKeys.includes(e.key))stopSkip()});
 $('#skip').addEventListener('click',()=>{startOnScroll(true);skipToInvitation()});
 $('#replay').addEventListener('click',()=>{window.scrollTo({top:0,behavior:reduced?'instant':'smooth'});if(soundIntent){music.currentTime=0;playMusic()}});
 soundButton.addEventListener('click',()=>{
  autoArmed=false;soundButton.classList.remove('needs-tap');
  if(soundButton.getAttribute('aria-pressed')==='true'){++playRequest;soundIntent=false;music.pause();syncSound()}else playMusic();
 });
+// Guest-specific event details.
 const guests={
  qasim:{role:'معازيم قاسم',message:'نتشرّف باستقبالكم في منزل العريس، ثم ننطلق معاً إلى منزل العروس.',time:'٢:٣٠ مساءً',when:'2027-01-01T14:30:00+03:00',utc:'20270101T113000Z',place:'منزل العريس',label:'موقع منزل العريس عبر Waze',url:'https://waze.com/ul/hsvztcwnk9'},
  tayba:{role:'معازيم طيبة',message:'نتشرّف باستقبالكم مباشرةً في منزل العروس لمشاركتنا فرحة عقد القران.',time:'٣:٠٠ مساءً',when:'2027-01-01T15:00:00+03:00',utc:'20270101T120000Z',place:'منزل العروس',label:'موقع منزل العروس عبر Waze',url:'https://waze.com/ul/hsvztcepvz'}
@@ -121,8 +124,10 @@ const guests={
 const ar=n=>String(n).padStart(2,'0').replace(/[0-9]/g,d=>'٠١٢٣٤٥٦٧٨٩'[d]);
 let guestKey=null,target=null,selectionTimer=0;
 const chooser=$('#guest-chooser'),details=$('#guest-details'),changeGuest=$('#change-guest');
+const guestButtons=chooser.querySelectorAll('button');
 const guestFromUrl=()=>{const key=new URL(location.href).searchParams.get('guest');return Object.hasOwn(guests,key)?key:null};
-const wasGeneric=!guestFromUrl();
+const initialGuest=guestFromUrl();
+const wasGeneric=!initialGuest;
 function tick(){if(target===null)return;let t=Math.max(0,Math.floor((target-Date.now())/1000));$('#days').textContent=ar(Math.floor(t/86400));$('#hours').textContent=ar(Math.floor(t/3600)%24);$('#minutes').textContent=ar(Math.floor(t/60)%60);$('#seconds').textContent=ar(t%60);$('#count-note').textContent=t?'':'حلّ يوم فرحتنا'}
 function setGuest(key,updateUrl=false,animateDetails=false){
  const g=guests[key];if(!Object.hasOwn(guests,key)||!g)return;
@@ -137,16 +142,17 @@ function setGuest(key,updateUrl=false,animateDetails=false){
 }
 function showChoice(updateUrl=false){
  clearTimeout(selectionTimer);guestKey=null;target=null;details.hidden=true;chooser.hidden=false;
- chooser.querySelectorAll('button').forEach(b=>{b.disabled=false;b.classList.remove('bloom-selected','bloom-muted')});
+ guestButtons.forEach(b=>{b.disabled=false;b.classList.remove('bloom-selected','bloom-muted')});
  if(updateUrl){const url=new URL(location.href);url.searchParams.delete('guest');history.replaceState(null,'',url)}
 }
-chooser.querySelectorAll('button').forEach(button=>button.addEventListener('click',()=>{
- clearTimeout(selectionTimer);chooser.querySelectorAll('button').forEach(b=>{b.disabled=true;b.classList.add(b===button?'bloom-selected':'bloom-muted')});
+guestButtons.forEach(button=>button.addEventListener('click',()=>{
+ clearTimeout(selectionTimer);guestButtons.forEach(b=>{b.disabled=true;b.classList.add(b===button?'bloom-selected':'bloom-muted')});
  selectionTimer=setTimeout(()=>setGuest(button.dataset.guest,true,true),reduced?0:480);
 }));
 changeGuest.addEventListener('click',()=>{showChoice(true);chooser.querySelector('button').focus({preventScroll:true})});
 window.addEventListener('popstate',()=>{const key=guestFromUrl();key?setGuest(key):showChoice()});
-const initialGuest=guestFromUrl();initialGuest?setGuest(initialGuest):showChoice();setInterval(tick,1000);
+initialGuest?setGuest(initialGuest):showChoice();setInterval(tick,1000);
+// Calendar export and link sharing.
 $('#calendar').addEventListener('click',()=>{
  if(!guestKey)return;const g=guests[guestKey];
  const l=['BEGIN:VCALENDAR','VERSION:2.0','PRODID:-//Qasim Tayba//Invitation//AR','BEGIN:VEVENT','UID:qasim-tayba-'+guestKey+'-20270101@invitation','DTSTAMP:20261227T000000Z','DTSTART:'+g.utc,'SUMMARY:عقد قران قاسم وطيبة - '+g.role,'LOCATION:الأعظمية - '+g.place,'DESCRIPTION:'+g.url,'END:VEVENT','END:VCALENDAR'];
