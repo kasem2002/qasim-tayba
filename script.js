@@ -3,7 +3,8 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scrollKeys=['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '];
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
 let progress=0,current=0,raf=0;
-const music=$('#invitation-music'),soundButton=$('#sound');
+const music=$('#invitation-music'),soundButton=$('#sound'),autoButton=$('#auto-play');
+let autoRAF=0,autoPlaying=false;
 let soundIntent=false,autoArmed=true,scrollAttempted=false,gestureStart=null,playRequest=0;
 // Sound playback and mobile autoplay fallback.
 function syncSound(){
@@ -83,6 +84,7 @@ function prefetch(){
 }
 function render(p){
   root.style.setProperty('--p',p.toFixed(5));root.style.setProperty('--guide',Math.max(0,1-p*7));root.style.setProperty('--intro',Math.max(0,1-p*11).toFixed(4));
+  autoButton.hidden=p>=.9995&&!autoPlaying;
   const next=Math.min(FRAMES-1,Math.round(p*(FRAMES-1)));
   if(next!==targetFrame){direction=next>targetFrame?1:-1;targetFrame=next}
   renderFrame();prefetch();
@@ -95,13 +97,22 @@ function animate(){
   else if(current!==progress){current=progress;render(current)}
 }
 function wake(){if(!raf)raf=requestAnimationFrame(animate)}
-function update(){const start=story.offsetTop,overlap=Math.max(0,story.offsetTop+story.offsetHeight-invitation.offsetTop),distance=Math.max(1,story.offsetHeight-scene.offsetHeight-overlap);progress=clamp((window.scrollY-start)/distance);wake()}
+function storyMetrics(){
+  const start=story.offsetTop;
+  const overlap=Math.max(0,start+story.offsetHeight-invitation.offsetTop);
+  return {start,distance:Math.max(1,story.offsetHeight-scene.offsetHeight-overlap)};
+}
+function update(){
+  if(autoPlaying)return;
+  const {start,distance}=storyMetrics();
+  progress=clamp((window.scrollY-start)/distance);wake();
+}
 window.addEventListener('scroll',update,{passive:true});window.addEventListener('resize',update,{passive:true});window.addEventListener('pageshow',update);prefetch();update();
 // A deliberately paced transition, with manual scroll always able to interrupt it.
 let skipRAF=0;
 function stopSkip(){if(skipRAF){cancelAnimationFrame(skipRAF);skipRAF=0}}
 function skipToInvitation(){
-  stopSkip();
+  stopAuto();stopSkip();
   const from=window.scrollY,to=invitation.getBoundingClientRect().top+from;
   if(reduced||Math.abs(to-from)<5){window.scrollTo(0,to);return}
   const duration=850+1550*Math.min(1,Math.abs(to-from)/Math.max(1,invitation.offsetTop));
@@ -109,9 +120,54 @@ function skipToInvitation(){
   function move(now){const p=Math.min(1,(now-begin)/duration),ease=p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;window.scrollTo(0,from+(to-from)*ease);if(p<1)skipRAF=requestAnimationFrame(move);else{skipRAF=0;window.scrollTo(0,to)}}
   skipRAF=requestAnimationFrame(move);
 }
-window.addEventListener('wheel',stopSkip,{passive:true});window.addEventListener('touchstart',stopSkip,{passive:true});window.addEventListener('keydown',e=>{if(scrollKeys.includes(e.key))stopSkip()});
+// Play the actual source frames at 24fps, holding if the next atlas is still loading.
+const FILM_DURATION=(FRAMES-1)/24*1000;
+function stopAuto(){
+  if(!autoPlaying)return;
+  cancelAnimationFrame(autoRAF);autoRAF=0;autoPlaying=false;
+  story.classList.remove('is-auto-playing');
+  autoButton.setAttribute('aria-pressed','false');
+  autoButton.querySelector('.auto-label').textContent='عرض تلقائي';
+  update();
+}
+function startAuto(){
+  stopSkip();
+  startOnScroll(true);
+  const {start,distance}=storyMetrics();
+  let elapsed=clamp((window.scrollY-start)/distance)*FILM_DURATION;
+  let last=performance.now();
+  autoPlaying=true;
+  if(raf){cancelAnimationFrame(raf);raf=0}
+  story.classList.add('is-auto-playing');
+  autoButton.setAttribute('aria-pressed','true');
+  autoButton.querySelector('.auto-label').textContent='إيقاف العرض';
+  function step(now){
+    if(!autoPlaying)return;
+    const nextElapsed=Math.min(FILM_DURATION,elapsed+Math.min(70,Math.max(0,now-last)));
+    last=now;
+    const p=nextElapsed/FILM_DURATION;
+    const frame=Math.round(p*(FRAMES-1));
+    if(!cache.has(sheetOf(frame))){
+      requestSheet(sheetOf(frame));autoRAF=requestAnimationFrame(step);return;
+    }
+    elapsed=nextElapsed;
+    current=progress=p;render(p);
+    const bounds=storyMetrics();
+    window.scrollTo(0,bounds.start+bounds.distance*p);
+    if(elapsed>=FILM_DURATION){
+      stopAuto();skipToInvitation();return;
+    }
+    autoRAF=requestAnimationFrame(step);
+  }
+  autoRAF=requestAnimationFrame(step);
+}
+autoButton.addEventListener('click',()=>{if(autoPlaying)stopAuto();else startAuto()});
+function stopMotion(){stopAuto();stopSkip()}
+window.addEventListener('wheel',stopMotion,{passive:true});
+window.addEventListener('touchstart',e=>{if(!autoButton.contains(e.target))stopMotion()},{passive:true});
+window.addEventListener('keydown',e=>{if(scrollKeys.includes(e.key)&&!autoButton.contains(e.target))stopMotion()});
 $('#skip').addEventListener('click',()=>{startOnScroll(true);skipToInvitation()});
-$('#replay').addEventListener('click',()=>{window.scrollTo({top:0,behavior:reduced?'instant':'smooth'});if(soundIntent){music.currentTime=0;playMusic()}});
+$('#replay').addEventListener('click',()=>{stopMotion();window.scrollTo({top:0,behavior:reduced?'instant':'smooth'});if(soundIntent){music.currentTime=0;playMusic()}});
 soundButton.addEventListener('click',()=>{
  autoArmed=false;soundButton.classList.remove('needs-tap');
  if(soundButton.getAttribute('aria-pressed')==='true'){++playRequest;soundIntent=false;music.pause();syncSound()}else playMusic();
