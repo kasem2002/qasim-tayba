@@ -5,8 +5,8 @@ let progress=0,current=0,raf=0;
 const music=$('#invitation-music'),soundButton=$('#sound');
 let soundIntent=false,autoArmed=true,scrollAttempted=false,gestureStart=null,playRequest=0;
 function syncSound(){
- const playing=!music.paused&&!music.ended;
- if(playing)soundButton.classList.remove('needs-tap');
+ const playing=!music.paused&&!music.ended&&music.readyState>=2;
+ if(playing){soundButton.classList.remove('needs-tap');soundButton.querySelector('.sound-hint').textContent='تشغيل الصوت';}
  soundButton.setAttribute('aria-pressed',String(playing));
  soundButton.setAttribute('aria-label',playing?'إيقاف الموسيقى مؤقتاً':'تشغيل الموسيقى');
  soundButton.title=playing?'إيقاف الموسيقى مؤقتاً':'تشغيل الموسيقى';
@@ -14,12 +14,15 @@ function syncSound(){
 music.addEventListener('playing',()=>{autoArmed=false;syncSound()});
 music.addEventListener('pause',syncSound);
 music.addEventListener('ended',()=>{soundIntent=false;syncSound()});
-music.addEventListener('error',()=>{soundIntent=false;soundButton.classList.add('needs-tap');syncSound()});
+music.addEventListener('error',()=>{soundIntent=false;soundButton.classList.add('needs-tap');soundButton.querySelector('.sound-hint').textContent='إعادة تشغيل الصوت';syncSound()});
 function playMusic(){
+ if(music.error)music.load();
  if(music.ended)music.currentTime=0;
+ music.muted=false;music.volume=1;
  const request=++playRequest;
  soundIntent=true;
- music.play().catch(error=>{if(request===playRequest){soundIntent=false;if(error.name==='NotAllowedError')soundButton.classList.add('needs-tap');syncSound()}});
+ const result=music.play();
+ if(result&&typeof result.catch==='function')result.catch(error=>{if(request===playRequest){soundIntent=false;soundButton.classList.add('needs-tap');soundButton.querySelector('.sound-hint').textContent=error.name==='NotAllowedError'?'تشغيل الصوت':'إعادة تشغيل الصوت';syncSound()}});
 }
 // A real scroll starts the track once. Mobile browsers may require a trusted
 // touchend or tap before allowing audible playback; keep that fallback armed.
@@ -109,7 +112,7 @@ $('#skip').addEventListener('click',()=>{startOnScroll(true);skipToInvitation()}
 $('#replay').addEventListener('click',()=>{window.scrollTo({top:0,behavior:reduced?'instant':'smooth'});if(soundIntent){music.currentTime=0;playMusic()}});
 soundButton.addEventListener('click',()=>{
  autoArmed=false;soundButton.classList.remove('needs-tap');
- if(soundIntent){++playRequest;soundIntent=false;music.pause();syncSound()}else playMusic();
+ if(soundButton.getAttribute('aria-pressed')==='true'){++playRequest;soundIntent=false;music.pause();syncSound()}else playMusic();
 });
 const guests={
  qasim:{role:'معازيم قاسم',message:'نتشرّف باستقبالكم في منزل العريس، ثم ننطلق معاً إلى منزل العروس.',time:'٢:٣٠ مساءً',when:'2027-01-01T14:30:00+03:00',utc:'20270101T113000Z',place:'منزل العريس',label:'موقع منزل العريس عبر Waze',url:'https://waze.com/ul/hsvztcwnk9'},
