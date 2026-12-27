@@ -30,3 +30,7 @@ python -m http.server 5500
 - النسخة الاحتياطية قبل التنظيف: `backup/v1.0.0-v13` (commit `946e352`).
 
 تعديل تفاصيل جهة الدعوة: ابحث عن الكائن guests في script.js.
+
+## Developer
+
+Dev by sara almajmaai
