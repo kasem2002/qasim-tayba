@@ -3,8 +3,8 @@ const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const scrollKeys=['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '];
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
 let progress=0,current=0,raf=0;
-const music=$('#invitation-music'),soundButton=$('#sound'),autoButton=$('#auto-play');
-let autoRAF=0,autoPlaying=false;
+const music=$('#invitation-music'),soundButton=$('#sound'),autoButton=$('#auto-play'),autoFilm=$('#auto-film');
+let autoRAF=0,autoPlaying=false,nativeAuto=false;
 let soundIntent=false,autoArmed=true,scrollAttempted=false,gestureStart=null,playRequest=0;
 // Sound playback and mobile autoplay fallback.
 function syncSound(){
@@ -66,9 +66,10 @@ function trim(){if(cache.size<=5)return;const target=sheetOf(targetFrame);const 
 function renderFrame(){
   if(!context)return;
   const i=sheetOf(targetFrame),img=cache.get(i);
-  if(!img||drawnFrame===targetFrame)return;
+  if(!img)return;
+  if(drawnFrame===targetFrame){if(!nativeAuto)autoFilm.classList.remove('ready');return;}
   const tile=targetFrame%PER_SHEET;
-  try{context.drawImage(img,(tile%4)*480,Math.floor(tile/4)*848,480,848,0,0,480,848);drawnFrame=targetFrame;film.classList.add('ready');film.dataset.frame=String(drawnFrame);status.hidden=true}catch{}
+  try{context.drawImage(img,(tile%4)*480,Math.floor(tile/4)*848,480,848,0,0,480,848);drawnFrame=targetFrame;film.classList.add('ready');film.dataset.frame=String(drawnFrame);status.hidden=true;if(!nativeAuto)autoFilm.classList.remove('ready')}catch{}
 }
 function requestSheet(i){
   if(i<0||i>=SHEETS||cache.has(i)||loading.has(i)||loading.size>=4)return;
@@ -82,9 +83,12 @@ function prefetch(){
   const i=sheetOf(targetFrame);
   [i,i+direction,i+2*direction,i-direction].forEach(requestSheet);
 }
-function render(p){
+function renderProgress(p){
   root.style.setProperty('--p',p.toFixed(5));root.style.setProperty('--guide',Math.max(0,1-p*7));root.style.setProperty('--intro',Math.max(0,1-p*11).toFixed(4));
   autoButton.hidden=p>=.9995&&!autoPlaying;
+}
+function render(p){
+  renderProgress(p);
   const next=Math.min(FRAMES-1,Math.round(p*(FRAMES-1)));
   if(next!==targetFrame){direction=next>targetFrame?1:-1;targetFrame=next}
   renderFrame();prefetch();
@@ -120,47 +124,76 @@ function skipToInvitation(){
   function move(now){const p=Math.min(1,(now-begin)/duration),ease=p<.5?4*p*p*p:1-Math.pow(-2*p+2,3)/2;window.scrollTo(0,from+(to-from)*ease);if(p<1)skipRAF=requestAnimationFrame(move);else{skipRAF=0;window.scrollTo(0,to)}}
   skipRAF=requestAnimationFrame(move);
 }
-// Play the actual source frames at 24fps, holding if the next atlas is still loading.
+// Native video is loaded only for automatic viewing. Manual scrolling keeps the canvas.
 const FILM_DURATION=(FRAMES-1)/24*1000;
+let nativeStart=0;
+function syncAutoVideo(){
+  if(!autoPlaying||!nativeAuto||!autoFilm.duration||autoFilm.seeking)return;
+  const p=clamp(autoFilm.currentTime/autoFilm.duration);
+  current=progress=p;
+  renderProgress(p);
+  const {start,distance}=storyMetrics();
+  window.scrollTo(0,start+distance*p);
+}
 function stopAuto(){
   if(!autoPlaying)return;
-  cancelAnimationFrame(autoRAF);autoRAF=0;autoPlaying=false;
+  if(nativeAuto){syncAutoVideo();autoFilm.pause()}
+  cancelAnimationFrame(autoRAF);autoRAF=0;autoPlaying=false;nativeAuto=false;
   story.classList.remove('is-auto-playing');
   autoButton.setAttribute('aria-pressed','false');
   autoButton.querySelector('.auto-label').textContent='عرض تلقائي';
-  update();
+  render(current);update();
 }
-function startAuto(){
-  stopSkip();
-  startOnScroll(true);
-  const {start,distance}=storyMetrics();
-  let elapsed=clamp((window.scrollY-start)/distance)*FILM_DURATION;
-  let last=performance.now();
+function setAutoPlaying(){
+  stopSkip();startOnScroll(true);
   autoPlaying=true;
   if(raf){cancelAnimationFrame(raf);raf=0}
   story.classList.add('is-auto-playing');
   autoButton.setAttribute('aria-pressed','true');
   autoButton.querySelector('.auto-label').textContent='إيقاف العرض';
+}
+// Canvas fallback for browsers that cannot play the native video.
+function startFrameAuto(){
+  const {start,distance}=storyMetrics();
+  let elapsed=clamp((window.scrollY-start)/distance)*FILM_DURATION;
+  let last=performance.now();
+  nativeAuto=false;setAutoPlaying();
   function step(now){
     if(!autoPlaying)return;
-    const nextElapsed=Math.min(FILM_DURATION,elapsed+Math.min(70,Math.max(0,now-last)));
+    const nextElapsed=Math.min(FILM_DURATION,elapsed+Math.min(330,Math.max(0,now-last)));
     last=now;
     const p=nextElapsed/FILM_DURATION;
     const frame=Math.round(p*(FRAMES-1));
-    if(!cache.has(sheetOf(frame))){
-      requestSheet(sheetOf(frame));autoRAF=requestAnimationFrame(step);return;
-    }
-    elapsed=nextElapsed;
-    current=progress=p;render(p);
+    if(!cache.has(sheetOf(frame))){requestSheet(sheetOf(frame));autoRAF=requestAnimationFrame(step);return}
+    elapsed=nextElapsed;current=progress=p;render(p);
     const bounds=storyMetrics();
     window.scrollTo(0,bounds.start+bounds.distance*p);
-    if(elapsed>=FILM_DURATION){
-      stopAuto();skipToInvitation();return;
-    }
+    if(elapsed>=FILM_DURATION){stopAuto();skipToInvitation();return}
     autoRAF=requestAnimationFrame(step);
   }
   autoRAF=requestAnimationFrame(step);
 }
+function fallbackAuto(){
+  if(!autoPlaying||!nativeAuto)return;
+  stopAuto();startFrameAuto();
+}
+function startAuto(){
+  if(autoFilm.error){startFrameAuto();return}
+  const {start,distance}=storyMetrics();
+  nativeStart=clamp((window.scrollY-start)/distance);
+  nativeAuto=true;setAutoPlaying();
+  autoFilm.muted=true;
+  if(!autoFilm.getAttribute('src'))autoFilm.src='assets/story-auto.mp4';
+  try{autoFilm.currentTime=nativeStart*(autoFilm.duration||11.041667)}catch{}
+  autoFilm.play().catch(fallbackAuto);
+  function sync(){if(!autoPlaying||!nativeAuto)return;syncAutoVideo();autoRAF=requestAnimationFrame(sync)}
+  autoRAF=requestAnimationFrame(sync);
+}
+autoFilm.addEventListener('loadedmetadata',()=>{if(nativeAuto&&autoPlaying&&nativeStart>0)autoFilm.currentTime=nativeStart*autoFilm.duration});
+autoFilm.addEventListener('playing',()=>{if(nativeAuto&&autoPlaying)autoFilm.classList.add('ready')});
+autoFilm.addEventListener('timeupdate',syncAutoVideo);
+autoFilm.addEventListener('error',fallbackAuto);
+autoFilm.addEventListener('ended',()=>{if(nativeAuto&&autoPlaying){syncAutoVideo();stopAuto();skipToInvitation()}});
 autoButton.addEventListener('click',()=>{if(autoPlaying)stopAuto();else startAuto()});
 function stopMotion(){stopAuto();stopSkip()}
 window.addEventListener('wheel',stopMotion,{passive:true});

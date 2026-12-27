@@ -518,6 +518,9 @@ button:focus-visible,a:focus-visible {
   opacity:1;
 }
 
+.film-auto { z-index:1; opacity:0; }
+.film-auto.ready { opacity:1; }
+
 /* Opening overlay and refined invitation identity. The film frame/canvas logic is unchanged. */
 @font-face {
   font-family:ModernArabic;

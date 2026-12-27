@@ -25,14 +25,14 @@
 <link rel="preload" href="assets/story-poster.webp" as="image">
 <link rel="preload" href="assets/film-frames/atlas-001.webp" as="image">
 <link rel="preload" href="assets/arabic-modern.woff" as="font" type="font/woff" crossorigin>
-<link rel="stylesheet" href="style.css?v=15">
+<link rel="stylesheet" href="style.css?v=16">
 </head>
 <body>
 <main>
 <section id="story" class="story" aria-label="حكاية قاسم وطيبة">
 <div class="scene">
 <div class="stage"><div class="film-screen">
-<img class="film film-poster" src="assets/story-poster.webp" alt="قاسم يحمل زهرة عباد الشمس وينتظر طيبة" fetchpriority="high"><canvas id="film" class="film film-canvas" width="480" height="848" role="img" aria-label="قاسم يحمل زهرة عباد الشمس وتقترب منه طيبة حتى تتفتح الزهرة"></canvas>
+<img class="film film-poster" src="assets/story-poster.webp" alt="قاسم يحمل زهرة عباد الشمس وينتظر طيبة" fetchpriority="high"><canvas id="film" class="film film-canvas" width="480" height="848" role="img" aria-label="قاسم يحمل زهرة عباد الشمس وتقترب منه طيبة حتى تتفتح الزهرة"></canvas><video id="auto-film" class="film film-auto" muted playsinline preload="none" aria-hidden="true"></video>
 <div class="film-corner" aria-hidden="true"></div><div class="film-floor" aria-hidden="true"></div>
 <div class="opening" id="opening"><p>في حياة الإنسان لحظةٌ</p><p>يصبح فيها كل ما مضى انتظاراً.</p></div>
 </div></div>
@@ -83,6 +83,6 @@
 </main>
 <button class="sound" id="sound" aria-label="تشغيل الموسيقى" title="تشغيل الموسيقى" aria-pressed="false"><span class="sound-note" aria-hidden="true">♪</span><span class="sound-bars" aria-hidden="true"><i></i><i></i><i></i><i></i></span><span class="sound-hint" aria-hidden="true">تشغيل الصوت</span></button>
 <audio id="invitation-music" preload="auto" playsinline><source src="assets/shamseen-clip-v13.mp3" type="audio/mpeg"><source src="assets/shamseen-clip.m4a" type="audio/mp4"></audio>
-<script src="script.js?v=15"></script>
+<script src="script.js?v=16"></script>
 </body>
 </html>
