@@ -1,9 +1,24 @@
 const $=s=>document.querySelector(s),root=document.documentElement,story=$('#story'),scene=$('.scene'),film=$('#film'),invitation=$('#invitation'),status=$('#film-status');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
 const clamp=(x,a=0,b=1)=>Math.min(b,Math.max(a,x));
-let progress=0,current=0,raf=0,soundOn=false,audioCtx,lastCue=-1;
-const cues=[1.75,2.85,3.75,4.65,5.5];
-function playStep(){if(!soundOn||!audioCtx||audioCtx.state!=='running')return;let t=audioCtx.currentTime,b=audioCtx.createBuffer(1,Math.floor(audioCtx.sampleRate*.11),audioCtx.sampleRate),d=b.getChannelData(0);for(let i=0;i<d.length;i++)d[i]=(Math.random()*2-1)*Math.exp(-i/(d.length*.12));let n=audioCtx.createBufferSource(),lp=audioCtx.createBiquadFilter(),g=audioCtx.createGain();n.buffer=b;lp.type='lowpass';lp.frequency.value=750;g.gain.value=.07;n.connect(lp).connect(g).connect(audioCtx.destination);n.start(t)}
+let progress=0,current=0,raf=0;
+const music=$('#invitation-music'),soundButton=$('#sound');
+let soundIntent=false;
+function syncSound(){
+ const playing=!music.paused&&!music.ended;
+ soundButton.setAttribute('aria-pressed',String(playing));
+ soundButton.setAttribute('aria-label',playing?'إيقاف الموسيقى مؤقتاً':'تشغيل الموسيقى');
+ soundButton.title=playing?'إيقاف الموسيقى مؤقتاً':'تشغيل الموسيقى';
+}
+music.addEventListener('playing',syncSound);
+music.addEventListener('pause',syncSound);
+music.addEventListener('ended',()=>{soundIntent=false;syncSound()});
+music.addEventListener('error',()=>{soundIntent=false;syncSound()});
+function playMusic(){
+ if(music.ended)music.currentTime=0;
+ soundIntent=true;
+ music.play().catch(()=>{soundIntent=false;syncSound()});
+}
 // Every canvas frame is an actual frame of the approved 24fps source video.
 // Keep the last successfully decoded frame visible, even during a network request.
 const context=film.getContext('2d',{alpha:false});
@@ -37,7 +52,6 @@ function render(p){
   const next=Math.min(FRAMES-1,Math.round(p*(FRAMES-1)));
   if(next!==targetFrame){direction=next>targetFrame?1:-1;targetFrame=next}
   renderFrame();prefetch();
-  let cue=cues.filter(t=>t<=targetFrame/FPS).length-1;if(cue!==lastCue){if(cue===lastCue+1&&cue>=0)playStep();lastCue=cue}
 }
 function animate(){
   raf=0;const delta=progress-current;
@@ -62,8 +76,11 @@ function skipToInvitation(){
   skipRAF=requestAnimationFrame(move);
 }
 window.addEventListener('wheel',stopSkip,{passive:true});window.addEventListener('touchstart',stopSkip,{passive:true});window.addEventListener('keydown',e=>{if(['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key))stopSkip()});
-$('#skip').addEventListener('click',skipToInvitation);$('#replay').addEventListener('click',()=>window.scrollTo({top:0,behavior:reduced?'instant':'smooth'}));
-$('#sound').addEventListener('click',()=>{soundOn=!soundOn;$('#sound').setAttribute('aria-pressed',String(soundOn));$('#sound').setAttribute('aria-label',soundOn?'كتم المؤثرات الصوتية':'تشغيل المؤثرات الصوتية');try{audioCtx??=new(window.AudioContext||window.webkitAudioContext)();soundOn?audioCtx.resume():audioCtx.suspend()}catch{soundOn=false}});
+$('#skip').addEventListener('click',skipToInvitation);
+$('#replay').addEventListener('click',()=>{window.scrollTo({top:0,behavior:reduced?'instant':'smooth'});if(soundIntent){music.currentTime=0;playMusic()}});
+soundButton.addEventListener('click',()=>{
+ if(soundIntent){soundIntent=false;music.pause();syncSound()}else playMusic();
+});
 const guests={
  qasim:{role:'معازيم قاسم',message:'نتشرّف باستقبالكم في منزل العريس، ثم ننطلق معاً إلى منزل العروس.',time:'٢:٣٠ مساءً',when:'2027-01-01T14:30:00+03:00',utc:'20270101T113000Z',place:'منزل العريس',label:'موقع منزل العريس عبر Waze',url:'https://waze.com/ul/hsvztcwnk9'},
  tayba:{role:'معازيم طيبة',message:'نتشرّف باستقبالكم مباشرةً في منزل العروس لمشاركتنا فرحة عقد القران.',time:'٣:٠٠ مساءً',when:'2027-01-01T15:00:00+03:00',utc:'20270101T120000Z',place:'منزل العروس',label:'موقع منزل العروس عبر Waze',url:'https://waze.com/ul/hsvztcepvz'}
